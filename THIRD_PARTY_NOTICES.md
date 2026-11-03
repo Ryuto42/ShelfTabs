@@ -2,6 +2,8 @@
 
 ## Origami
 
+Parts of ShelfTabs (shelf management, window transparency through SkyLight, window handling through the Accessibility API, tab dragging and the packaging script) are adapted from Origami.
+
 ShelfTabs の一部（グループ管理のロジック、SkyLight 経由のウィンドウ透明度制御、Accessibility API によるウィンドウ操作、タブのドラッグ処理、パッケージングスクリプト）は、Origami の実装を参考に改変したものです。
 
 - Project: Origami (Swift / AppKit)
@@ -34,10 +36,12 @@ SOFTWARE.
 
 ## Sparkle
 
+Updates are delivered with Sparkle, bundled as `ShelfTabs.app/Contents/Frameworks/Sparkle.framework`.
+
 アップデートの配信に Sparkle を使っており、`ShelfTabs.app/Contents/Frameworks/Sparkle.framework` として同梱しています。
 
 - Project: Sparkle (https://github.com/sparkle-project/Sparkle)
-- License: MIT（同梱する外部コードのライセンスを含む）
+- License: MIT (including the licenses of the external code it bundles)
 
 ```
 Copyright (c) 2006-2013 Andy Matuschak.

@@ -22,6 +22,7 @@ Without `NO_INSTALL=1`, the script replaces and launches `/Applications/ShelfTab
 
 | Folder | Contents |
 |---|---|
+| `Sources/ShelfTabsApp` | Standalone app: menu-bar item and updates (Sparkle). Everything else is the `ShelfTabsKit` library under `Sources/ShelfTabs` |
 | `Sources/ShelfTabs/Core` | Shelves, window control (Accessibility and SkyLight), input monitoring, native tabs, external dock |
 | `Sources/ShelfTabs/UI` | Tab button, tab list popup, drop highlight, settings |
 | `Sources/ShelfTabs/Settings` | Setting keys and defaults |

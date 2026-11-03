@@ -20,7 +20,7 @@ private struct ShortcutKey: Hashable {
 // The tap runs on its own thread and never waits on AX or the main thread, so input is never delayed.
 final class InputMonitor {
     var onMouseDown: ((CGPoint) -> Void)?
-    var onMouseDragged: ((CGPoint, CGEventFlags) -> Void)?
+    var onMouseDragged: ((CGPoint, CGEventFlags, CGFloat) -> Void)?
     var onMouseUp: ((CGEventFlags) -> Void)?
     var onFlagsChanged: ((CGEventFlags) -> Void)?
     var onShortcut: ((ShortcutAction) -> Void)?
@@ -114,6 +114,12 @@ final class InputMonitor {
     }
 
     private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+        // The host (Shoji) drags windows to other desktops with synthetic mouse events marked "SHOJ".
+        // Treating them as a user drag would unsnap or snap the window and change its frame.
+        if [.leftMouseDown, .leftMouseDragged, .leftMouseUp].contains(type),
+           event.getIntegerValueField(.eventSourceUserData) == 0x5348_4F4A {
+            return Unmanaged.passUnretained(event)
+        }
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
             if let tap = state.withLock({ $0.tap }) { CGEvent.tapEnable(tap: tap, enable: true) }
@@ -123,7 +129,9 @@ final class InputMonitor {
         case .leftMouseDragged:
             let location = event.location
             let flags = event.flags
-            DispatchQueue.main.async { self.onMouseDragged?(location, flags) }
+            // Pushing against the top edge leaves the location unchanged, so the delta is what shows the push.
+            let deltaY = CGFloat(event.getDoubleValueField(.mouseEventDeltaY))
+            DispatchQueue.main.async { self.onMouseDragged?(location, flags, deltaY) }
         case .leftMouseUp:
             let flags = event.flags
             DispatchQueue.main.async { self.onMouseUp?(flags) }

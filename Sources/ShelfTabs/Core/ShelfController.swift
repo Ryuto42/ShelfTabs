@@ -25,6 +25,16 @@ struct SnapRecord {
     var snapped: CGRect
 }
 
+// Two snapped windows sharing an edge. Dragging that edge resizes one window natively; the other follows.
+struct DividerDrag {
+    let first: WindowInfo           // left (or top)
+    let second: WindowInfo          // right (or bottom)
+    let firstElement: AXUIElement
+    let secondElement: AXUIElement
+    let stacked: Bool               // true when one sits above the other
+    var firstGrabbed: Bool?
+}
+
 final class ShelfController: NSObject {
     let store = ShelfStore()
     let tracker = WindowTracker()
@@ -49,6 +59,8 @@ final class ShelfController: NSObject {
     var pendingSync: [UUID: Bool] = [:]
     var ignoreFocusUntil = Date.distantPast
     var pollTimer: Timer?
+    var screenAsleep = false
+    var sessionInactive = false
 
     var nativeMergeMinimized: Set<CGWindowID> = []
     var pendingNativeWindows: [pid_t: [AXUIElement]] = [:]
@@ -60,12 +72,23 @@ final class ShelfController: NSObject {
     var dragTarget: WindowInfo?
     var dragMoved = false
     var lastDragEvaluation: CFTimeInterval = 0
+    var dividerDrag: DividerDrag?
+    var lastDividerSync: CFTimeInterval = 0
     var liveMoveShelf: UUID?
-    var snapRecords: [CGWindowID: SnapRecord] = [:]
+    // Saved so a restart keeps knowing which windows are snapped (window IDs stay valid while their apps run).
+    var snapRecords: [CGWindowID: SnapRecord] = [:] {
+        didSet { if !suspendSnapSave { saveSnapRecords() } }
+    }
+    var suspendSnapSave = false
     var snapAction: LayoutAction?
     var snapVisible = CGRect.zero
     var snapFrame: CGRect?
     var snapBottomEntry: Int?
+    var onRequestMissionControl: ((pid_t, CGWindowID, CGRect) -> Void)?
+    var onSnapPlaced: ((CGRect, CGWindowID, pid_t) -> Void)?
+    var missionControlRequested = false
+    var topHoldWork: DispatchWorkItem?
+    var topPush: CGFloat = 0
 
     private var stateCheckScheduled = false
     private var publishedPIDs: Set<pid_t> = []
@@ -73,6 +96,7 @@ final class ShelfController: NSObject {
 
     func start() {
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 1.0)
+        loadSnapRecords()
         tracker.onEvent = { [weak self] event, windowID in self?.handle(event, windowID) }
         tracker.onUnwatchedFocus = { [weak self] windowID, element in self?.unwatchedWindowFocused(windowID, element: element) }
         nativeWatcher.onWindowCreated = { [weak self] element, pid, mousePressed in
@@ -88,9 +112,29 @@ final class ShelfController: NSObject {
         center.addObserver(self, selector: #selector(applicationHidden(_:)), name: NSWorkspace.didHideApplicationNotification, object: nil)
         center.addObserver(self, selector: #selector(applicationUnhidden(_:)), name: NSWorkspace.didUnhideApplicationNotification, object: nil)
         center.addObserver(self, selector: #selector(spaceChanged), name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+        center.addObserver(self, selector: #selector(systemWentIdle), name: NSWorkspace.screensDidSleepNotification, object: nil)
+        center.addObserver(self, selector: #selector(systemWentIdle), name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
+        center.addObserver(self, selector: #selector(systemResumed), name: NSWorkspace.screensDidWakeNotification, object: nil)
+        center.addObserver(self, selector: #selector(systemResumed), name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
         NotificationCenter.default.addObserver(
             self, selector: #selector(screensChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil
         )
+    }
+
+    // Undoes start() after restoreAll(), so start() can run again (the host app hands the feature to the standalone app).
+    func stop() {
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        NotificationCenter.default.removeObserver(self, name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        nativeWatcher.stop()
+        nativeHover.stop()
+        pendingNativeWork.values.forEach { $0.cancel() }
+        pendingNativeWork.removeAll()
+        pendingNativeWindows.removeAll()
+        topHoldWork?.cancel()
+        topHoldWork = nil
+        dragSource = nil
+        dragTarget = nil
+        dividerDrag = nil
     }
 
     func accessibilityGranted() {
@@ -129,7 +173,9 @@ final class ShelfController: NSObject {
         pendingSync.removeAll()
         highlight.hide()
         clearSnap()
+        suspendSnapSave = true
         snapRecords.removeAll()
+        suspendSnapSave = false
         journal.recover()
         checkState()
         journal.flush()
@@ -443,7 +489,10 @@ final class ShelfController: NSObject {
             pollTimer?.invalidate()
             pollTimer = nil
         } else if pollTimer == nil {
-            let timer = Timer(timeInterval: 3, repeats: true) { [weak self] _ in self?.refreshVisibility(full: false) }
+            let timer = Timer(timeInterval: 6, repeats: true) { [weak self] _ in
+                guard let self, !self.screenAsleep, !self.sessionInactive else { return }
+                self.refreshVisibility(full: false)
+            }
             timer.tolerance = 1.5
             RunLoop.main.add(timer, forMode: .common)
             pollTimer = timer
@@ -501,9 +550,41 @@ final class ShelfController: NSObject {
         refreshVisibility(full: true)
     }
 
+    @objc private func systemWentIdle(_ notification: Notification) {
+        if notification.name == NSWorkspace.screensDidSleepNotification { screenAsleep = true } else { sessionInactive = true }
+    }
+
+    @objc private func systemResumed(_ notification: Notification) {
+        if notification.name == NSWorkspace.screensDidWakeNotification { screenAsleep = false } else { sessionInactive = false }
+        guard !screenAsleep, !sessionInactive else { return }
+        refreshVisibility(full: true)
+    }
+
     @objc private func screensChanged() {
         reparkHidden()
         refreshVisibility(full: true)
+    }
+
+    private static let snapRecordsKey = "snapRecords"
+
+    private func saveSnapRecords() {
+        let value = Dictionary(uniqueKeysWithValues: snapRecords.map { id, r in
+            (String(id), [r.restore.minX, r.restore.minY, r.restore.width, r.restore.height,
+                          r.snapped.minX, r.snapped.minY, r.snapped.width, r.snapped.height].map(Double.init))
+        })
+        UserDefaults.standard.set(value, forKey: Self.snapRecordsKey)
+    }
+
+    private func loadSnapRecords() {
+        let saved = UserDefaults.standard.dictionary(forKey: Self.snapRecordsKey) as? [String: [Double]] ?? [:]
+        let alive = Set(WindowList.describe(saved.keys.compactMap { CGWindowID($0) }).map(\.id))
+        var records: [CGWindowID: SnapRecord] = [:]
+        for (key, v) in saved {
+            guard let id = CGWindowID(key), alive.contains(id), v.count == 8 else { continue }
+            records[id] = SnapRecord(restore: CGRect(x: v[0], y: v[1], width: v[2], height: v[3]),
+                                     snapped: CGRect(x: v[4], y: v[5], width: v[6], height: v[7]))
+        }
+        snapRecords = records
     }
 
     static func approximatelyEqual(_ a: CGRect, _ b: CGRect, tolerance: CGFloat = 2) -> Bool {

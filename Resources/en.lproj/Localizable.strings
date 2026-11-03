@@ -106,3 +106,5 @@
 "追加できるウィンドウがありません" = "No Windows to Add";
 "隠れているときの余白" = "Margin when hidden";
 "非表示（%@端に %d pt 空ける）" = "Hidden (%1$@ edge, %2$d pt reserved)";
+"Dock の配置を設定…" = "Set Up Dock Placement…";
+"タブの外観" = "Tab Appearance";

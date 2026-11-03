@@ -37,14 +37,14 @@ struct ShortcutRecorderView: View {
                         .frame(minWidth: 110)
                 }
                 if clearable {
-                    Button("クリア") {
+                    Button(loc("クリア")) {
                         stopRecording()
                         keyCode = Shortcut.unassigned.keyCode
                         modifiers = Shortcut.unassigned.modifiers
                     }
                     .disabled(keyCode < 0)
                 }
-                Button("初期値") {
+                Button(loc("初期値")) {
                     stopRecording()
                     keyCode = defaultShortcut.keyCode
                     modifiers = defaultShortcut.modifiers
@@ -53,7 +53,7 @@ struct ShortcutRecorderView: View {
         } label: {
             Text(title)
             if isDuplicated {
-                Label("他のショートカットと重複しています", systemImage: "exclamationmark.triangle.fill")
+                Label(loc("他のショートカットと重複しています"), systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
             }
         }
@@ -129,9 +129,9 @@ private struct SnapAreaPicker: View {
 
     var body: some View {
         Picker(selection: $choice) {
-            Text("なし").tag(SnapArea.none)
+            Text(loc("なし")).tag(SnapArea.none)
             if area == .bottom {
-                Text("3分割、中心にドラッグで2/3").tag(SnapArea.thirds)
+                Text(loc("3分割、中心にドラッグで2/3")).tag(SnapArea.thirds)
             }
             ForEach(LayoutAction.allCases.filter(\.isSnappable)) { Text($0.label).tag($0.rawValue) }
         } label: {
@@ -142,26 +142,50 @@ private struct SnapAreaPicker: View {
     }
 }
 
+// 統合アプリ（Shoji）でほかの機能の設定ページへ移るための口。単体アプリでは nil
+@MainActor
+enum SettingsHost {
+    static var openDockSettings: (() -> Void)?
+}
+
+// 統合アプリの設定ウィンドウに並べるページ（単体アプリの TabView と同じ中身）
+public struct ShelfTabsSettingsPage {
+    public let id: String
+    public let title: String
+    public let symbol: String
+    public let view: AnyView
+}
+
+@MainActor
+func makeSettingsPages() -> [ShelfTabsSettingsPage] {
+    [
+        .init(id: "shelfTabs.general", title: loc("タブの外観"), symbol: "rectangle.stack", view: AnyView(GeneralSettingsView(updateSection: nil))),
+        .init(id: "shelfTabs.tabs", title: loc("タブ"), symbol: "rectangle.stack.badge.plus", view: AnyView(TabSettingsView())),
+        .init(id: "shelfTabs.snap", title: loc("スナップ領域"), symbol: "rectangle.split.3x3", view: AnyView(SnapSettingsView())),
+        .init(id: "shelfTabs.shortcuts", title: loc("キーボードショートカット"), symbol: "keyboard", view: AnyView(ShortcutSettingsView())),
+    ]
+}
+
 struct SettingsView: View {
-    let updater: UpdateController
+    let updateSection: AnyView?
 
     var body: some View {
         TabView {
-            GeneralSettingsView(updater: updater)
-                .tabItem { Label("一般", systemImage: "gearshape") }
+            GeneralSettingsView(updateSection: updateSection)
+                .tabItem { Label(loc("一般"), systemImage: "gearshape") }
             TabSettingsView()
-                .tabItem { Label("タブ", systemImage: "rectangle.stack") }
+                .tabItem { Label(loc("タブ"), systemImage: "rectangle.stack") }
             SnapSettingsView()
-                .tabItem { Label("スナップ領域", systemImage: "rectangle.split.3x3") }
+                .tabItem { Label(loc("スナップ領域"), systemImage: "rectangle.split.3x3") }
             ShortcutSettingsView()
-                .tabItem { Label("キーボードショートカット", systemImage: "keyboard") }
+                .tabItem { Label(loc("キーボードショートカット"), systemImage: "keyboard") }
         }
         .frame(width: 580, height: 640)
     }
 }
 
 private struct GeneralSettingsView: View {
-    @Bindable var updater: UpdateController
+    let updateSection: AnyView?
     @AppStorage(AppSettings.Key.styleMode) private var styleMode = StyleMode.auto
     @AppStorage(AppSettings.Key.glassVariant) private var glassVariant = GlassVariant.regular
     @AppStorage(AppSettings.Key.themeMode) private var themeMode = ThemeMode.system
@@ -173,45 +197,41 @@ private struct GeneralSettingsView: View {
 
     var body: some View {
         Form {
-            Section("一般") {
-                Toggle("ログイン時に起動", isOn: Binding(get: { launchAtLogin }, set: setLaunchAtLogin))
-                if let loginItemError {
-                    Text(loginItemError)
-                        .font(.caption)
-                        .foregroundStyle(.red)
+            // Inside another app, the login item and updates belong to that app.
+            if updateSection != nil {
+                Section(loc("一般")) {
+                    Toggle(loc("ログイン時に起動"), isOn: Binding(get: { launchAtLogin }, set: setLaunchAtLogin))
+                    if let loginItemError {
+                        Text(loginItemError)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
                 }
             }
 
-            Section("外観") {
-                Picker("スタイル", selection: $styleMode) {
+            Section(loc("外観")) {
+                Picker(loc("スタイル"), selection: $styleMode) {
                     ForEach(StyleMode.allCases) { Text($0.label).tag($0) }
                 }
-                Picker("グラスの種類", selection: $glassVariant) {
+                Picker(loc("グラスの種類"), selection: $glassVariant) {
                     ForEach(GlassVariant.allCases) { Text($0.label).tag($0) }
                 }
                 .disabled(styleMode == .solid)
-                Picker("テーマ", selection: $themeMode) {
+                Picker(loc("テーマ"), selection: $themeMode) {
                     ForEach(ThemeMode.allCases) { Text($0.label).tag($0) }
                 }
             }
 
-            Section("アップデート") {
-                Toggle("自動的にアップデートを確認", isOn: $updater.automaticallyChecks)
-                    .disabled(!UpdateController.isConfigured)
-                LabeledContent("バージョン", value: UpdateController.version)
-                if !UpdateController.isConfigured {
-                    Text("このビルドでは自動アップデートが無効です")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+            if let updateSection {
+                updateSection
             }
 
-            Section("アクセシビリティ権限") {
-                LabeledContent("状態") {
+            Section(loc("アクセシビリティ権限")) {
+                LabeledContent(loc("状態")) {
                     Label(isTrusted ? loc("許可済み") : loc("未許可"), systemImage: isTrusted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                         .foregroundStyle(isTrusted ? .green : .orange)
                 }
-                Button("システム設定を開く") {
+                Button(loc("システム設定を開く")) {
                     if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
                         NSWorkspace.shared.open(url)
                     }
@@ -250,13 +270,13 @@ private struct TabSettingsView: View {
 
     var body: some View {
         Form {
-            Section("Finder・プレビュー") {
-                Toggle("新しいウインドウを既存のウインドウのタブで開く", isOn: $nativeTabsForNewWindows)
-                Toggle("タブにポインタを置くと切り替える", isOn: $hoverNativeTabs)
+            Section(loc("Finder・プレビュー")) {
+                Toggle(loc("新しいウインドウを既存のウインドウのタブで開く"), isOn: $nativeTabsForNewWindows)
+                Toggle(loc("タブにポインタを置くと切り替える"), isOn: $hoverNativeTabs)
             }
 
-            Section("操作") {
-                Picker("合体用の修飾キー", selection: $mergeModifier) {
+            Section(loc("操作")) {
+                Picker(loc("合体用の修飾キー"), selection: $mergeModifier) {
                     ForEach(MergeModifier.allCases) { Text($0.label).tag($0) }
                 }
                 ShortcutRecorderView(
@@ -287,10 +307,10 @@ private struct SnapSettingsView: View {
     var body: some View {
         Form {
             Section {
-                Toggle("ドラッグでウインドウをスナップ", isOn: $snapEnabled)
-                Toggle("スナップが解除されたらウインドウサイズを元に戻す", isOn: $restoreSize)
-                Toggle("触覚フィードバック", isOn: $haptics)
-                Toggle("ウインドウ移動をアニメーション", isOn: $animate)
+                Toggle(loc("ドラッグでウインドウをスナップ"), isOn: $snapEnabled)
+                Toggle(loc("スナップが解除されたらウインドウサイズを元に戻す"), isOn: $restoreSize)
+                Toggle(loc("触覚フィードバック"), isOn: $haptics)
+                Toggle(loc("ウインドウ移動をアニメーション"), isOn: $animate)
             }
 
             Section {
@@ -350,39 +370,45 @@ private struct ExternalDockSection: View {
     @State private var usesPublished = false
 
     var body: some View {
-        Section("外部Dock") {
-            Picker("外部Dockアプリ", selection: $bundleID) {
-                Text("なし").tag("")
-                ForEach(apps, id: \.id) { Text($0.name).tag($0.id) }
+        Section(loc("外部Dock")) {
+            if let openDock = SettingsHost.openDockSettings {
+                LabeledContent(loc("Dock")) {
+                    Button(loc("Dock の配置を設定…"), action: openDock)
+                }
+            } else {
+                Picker(loc("外部Dockアプリ"), selection: $bundleID) {
+                    Text(loc("なし")).tag("")
+                    ForEach(apps, id: \.id) { Text($0.name).tag($0.id) }
+                }
             }
             Stepper(value: $shownMargin, in: AppSettings.shownMarginRange, step: 1) {
-                LabeledContent("表示中の追加余白", value: "\(Int(AppSettings.clamped(shownMargin, to: AppSettings.shownMarginRange))) pt")
+                LabeledContent(loc("表示中の追加余白"), value: "\(Int(AppSettings.clamped(shownMargin, to: AppSettings.shownMarginRange))) pt")
             }
-            .disabled(bundleID.isEmpty)
+            .disabled(bundleID.isEmpty && !usesPublished)
             VStack(alignment: .leading, spacing: 2) {
                 Stepper(value: $hiddenMargin, in: AppSettings.hiddenMarginRange, step: 1) {
-                    LabeledContent("隠れているときの余白", value: "\(Int(AppSettings.clamped(hiddenMargin, to: AppSettings.hiddenMarginRange))) pt")
+                    LabeledContent(loc("隠れているときの余白"), value: "\(Int(AppSettings.clamped(hiddenMargin, to: AppSettings.hiddenMarginRange))) pt")
                 }
-                Text("自動的に隠れるDockで、隠れている間も空けておく幅です")
+                Text(loc("自動的に隠れるDockで、隠れている間も空けておく幅です"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            .disabled(bundleID.isEmpty)
+            .disabled(bundleID.isEmpty && !usesPublished)
             ForEach(Array(statuses.enumerated()), id: \.offset) { _, entry in
                 LabeledContent(entry.name) {
                     Text(entry.text).foregroundStyle(.secondary)
                 }
             }
             HStack {
-                Button("再検出", action: refresh)
+                Button(loc("再検出"), action: refresh)
                 if !usesPublished {
-                    Button("記憶した位置をリセット") {
+                    Button(loc("記憶した位置をリセット")) {
                         ExternalDock.resetRememberedEdges()
                         refresh()
                     }
                 }
             }
-            .disabled(bundleID.isEmpty)
+            .disabled(bundleID.isEmpty && !usesPublished)
         }
         .onAppear(perform: refresh)
         .onChange(of: bundleID) { refresh() }

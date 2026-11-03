@@ -24,6 +24,7 @@ enum ExternalDock {
     private static var published: [String: Area]?
     private static var publishedBundleID: String?
     private static var publishedObserver: (name: Notification.Name, token: NSObjectProtocol)?
+    private static var ownPublished: (raw: NSDictionary, areas: [String: Area])?
     private static var lastNotification: TimeInterval = -.infinity
     private static var notificationPending = false
     private static var rememberedEdges: [String: String] = UserDefaults.standard.dictionary(forKey: AppSettings.Key.externalDockEdges) as? [String: String] ?? [:]
@@ -55,12 +56,13 @@ enum ExternalDock {
         return result.isNull || result.width <= 0 || result.height <= 0 ? base : result
     }
 
-    static var usesPublishedData: Bool { publishedAreas() != nil }
+    static var usesPublishedData: Bool { ownAreas() != nil || publishedAreas() != nil }
 
     static func status(for screen: NSScreen, fresh: Bool = false) -> Status {
         let bundleID = AppSettings.externalDockBundleID
-        if !bundleID.isEmpty, NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty { return .notRunning }
-        if let areas = publishedAreas() {
+        let own = ownAreas()
+        if own == nil, !bundleID.isEmpty, NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty { return .notRunning }
+        if let areas = own ?? publishedAreas() {
             guard let area = displayNumber(of: screen).flatMap({ areas["\($0)"] }) else { return .none }
             return area.autoHide
                 ? .hidden(edge: area.edge, margin: AppSettings.externalDockHiddenMargin)
@@ -81,6 +83,7 @@ enum ExternalDock {
     }
 
     static var appName: String? {
+        if ownAreas() != nil { return NSRunningApplication.current.localizedName }
         let bundleID = AppSettings.externalDockBundleID
         guard !bundleID.isEmpty else { return nil }
         return NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first?.localizedName
@@ -125,6 +128,15 @@ enum ExternalDock {
             notificationPending = false
             publishedAreasChanged()
         }
+    }
+
+    // A dock running inside this same process (an app that bundles both) publishes to our own defaults.
+    private static func ownAreas() -> [String: Area]? {
+        guard let raw = UserDefaults.standard.object(forKey: "reservedAreas") as? NSDictionary else { return nil }
+        if let ownPublished, ownPublished.raw.isEqual(raw) { return ownPublished.areas }
+        let areas = (raw as? [String: Any]).map(parseAreas) ?? [:]
+        ownPublished = (raw.copy() as! NSDictionary, areas)
+        return areas
     }
 
     private static func publishedAreas() -> [String: Area]? {

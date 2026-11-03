@@ -2,6 +2,9 @@
 
 [日本語](README.ja.md)
 
+> [!TIP]
+> **Want the all-in-one app?** [Shoji](https://github.com/Ryuto42/Shoji) runs ShelfTabs together with [GlassDock](https://github.com/Ryuto42/GlassDock) and [MissionView](https://github.com/Ryuto42/MissionView) in one menu-bar app, and adds what needs them together: after a half snap, pick the window for the other half (like Windows Snap Assist); split pairs that stay together in the window overview and the Dock; and holding a window at the top edge to carry it to another desktop. If you are new, start with Shoji.
+
 A menu-bar app for macOS 26 and later that groups the windows of any app into a "shelf" and switches between them with tabs.
 
 ## Features
@@ -12,13 +15,24 @@ A menu-bar app for macOS 26 and later that groups the windows of any app into a 
 - **Keyboard**: Ctrl+Opt+[ / ] cycles through the tabs of the focused shelf (configurable).
 - **Finder and Preview**: windows of these apps are combined into their native tabs, new windows can open as tabs of an existing window, and resting the pointer on a native tab switches to it.
 - **Window snapping**: drag windows to screen edges and corners, or use keyboard shortcuts, to tile them. Areas and shortcuts are configurable.
+- **Resize split windows together**: drag the edge between two snapped windows (or two windows laid out edge to edge) and the other window follows, so the pair always meets at the divider.
 - **External dock support**: reserves screen space for a third-party Dock app.
 - **Adaptive appearance**: Liquid Glass or a solid color, following "Reduce transparency", "Increase contrast", and light/dark mode.
 - **Automatic updates** with [Sparkle](https://sparkle-project.org). Updates are verified with an EdDSA signature before they are applied.
 
 ## Screenshots
 
-_Coming soon._
+Merge two windows into tabs by dragging one onto the top-left corner of the other:
+
+![Merging two windows into tabs](docs/images/tabs.gif)
+
+Hover the button above the traffic lights to see and switch tabs:
+
+<img src="docs/images/tabs-list.jpg" width="620" alt="The tab list of a shelf">
+
+Drag the divider between two snapped windows to resize both:
+
+![Dragging the divider between two snapped windows](docs/images/divider.gif)
 
 ## Install
 
@@ -92,7 +106,7 @@ Quit ShelfTabs, delete `/Applications/ShelfTabs.app`, and optionally remove `~/L
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE) © 2026 Ryuto Kobayashi
 
 ## Credits
 

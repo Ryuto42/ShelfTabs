@@ -25,6 +25,7 @@ final class WindowAnimator: NSObject {
     private var jobs: [CGWindowID: Job] = [:]
     private var inFlight: Set<CGWindowID> = []
     private var finishing: Set<CGWindowID> = []
+    private var enhancedUI: [CGWindowID: pid_t] = [:]
     private var displayLink: CADisplayLink?
 
     func isAnimating(_ windowID: CGWindowID) -> Bool {
@@ -49,6 +50,9 @@ final class WindowAnimator: NSObject {
             start: CACurrentMediaTime(),
             completion: completion
         )
+        if to != nil, enhancedUI[windowID] == nil, let pid = EnhancedUI.suspend(for: element) {
+            enhancedUI[windowID] = pid
+        }
         guard displayLink == nil,
               let link = (NSScreen.main ?? NSScreen.screens.first)?.displayLink(target: self, selector: #selector(step)) else { return }
         link.add(to: .main, forMode: .common)
@@ -60,6 +64,7 @@ final class WindowAnimator: NSObject {
         generations.withLock { $0[windowID, default: 0] &+= 1 }
         inFlight.remove(windowID)
         finishing.remove(windowID)
+        resumeEnhancedUI(windowID)
     }
 
     func cancelAll() {
@@ -71,6 +76,13 @@ final class WindowAnimator: NSObject {
         }
         inFlight.removeAll()
         finishing.removeAll()
+        for windowID in Array(enhancedUI.keys) {
+            resumeEnhancedUI(windowID)
+        }
+    }
+
+    private func resumeEnhancedUI(_ windowID: CGWindowID) {
+        EnhancedUI.resume(enhancedUI.removeValue(forKey: windowID))
     }
 
     private func generation(of windowID: CGWindowID) -> UInt64 {
@@ -163,6 +175,9 @@ final class WindowAnimator: NSObject {
             DispatchQueue.main.async {
                 guard self.isCurrent(windowID, generation), self.finishing.remove(windowID) != nil else { return }
                 self.inFlight.remove(windowID)
+                if self.jobs[windowID] == nil {
+                    self.resumeEnhancedUI(windowID)
+                }
                 job.completion?()
             }
         }

@@ -158,6 +158,30 @@ enum WindowLayout {
         }
     }
 
+    // The part of the visible area left open beside a window placed along one side, or nil when it is not one rect.
+    static func emptyRect(beside placed: CGRect, for action: LayoutAction, visible v: CGRect) -> CGRect? {
+        switch action {
+        case .leftHalf, .rightHalf, .topHalf, .bottomHalf, .firstThird, .lastThird, .firstTwoThirds, .lastTwoThirds: break
+        default: return nil
+        }
+        let tolerance: CGFloat = 2
+        let fullHeight = abs(placed.minY - v.minY) <= tolerance && abs(placed.maxY - v.maxY) <= tolerance
+        let fullWidth = abs(placed.minX - v.minX) <= tolerance && abs(placed.maxX - v.maxX) <= tolerance
+        let empty: CGRect
+        if fullHeight, !fullWidth, abs(placed.minX - v.minX) <= tolerance {
+            empty = CGRect(x: placed.maxX, y: v.minY, width: v.maxX - placed.maxX, height: v.height)
+        } else if fullHeight, !fullWidth, abs(placed.maxX - v.maxX) <= tolerance {
+            empty = CGRect(x: v.minX, y: v.minY, width: placed.minX - v.minX, height: v.height)
+        } else if fullWidth, !fullHeight, abs(placed.minY - v.minY) <= tolerance {
+            empty = CGRect(x: v.minX, y: placed.maxY, width: v.width, height: v.maxY - placed.maxY)
+        } else if fullWidth, !fullHeight, abs(placed.maxY - v.maxY) <= tolerance {
+            empty = CGRect(x: v.minX, y: v.minY, width: v.width, height: placed.minY - v.minY)
+        } else {
+            return nil
+        }
+        return empty.width >= 200 && empty.height >= 150 ? empty : nil
+    }
+
     static func frame(of current: CGRect, from source: CGRect, to destination: CGRect) -> CGRect {
         guard source.width > 0, source.height > 0 else { return destination }
         let scaleX = destination.width / source.width

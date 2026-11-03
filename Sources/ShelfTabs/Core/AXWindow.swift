@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import Darwin
+import os
 
 private typealias GetWindowFunction = @convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError
 
@@ -78,6 +79,55 @@ enum Geometry {
     }
 }
 
+// Chromium and Electron apps with AXEnhancedUserInterface on (set by assistive apps) ignore a position
+// write that follows a size write, so it is turned off while ShelfTabs moves their windows.
+enum EnhancedUI {
+    private static let attribute = "AXEnhancedUserInterface" as CFString
+    private static let suspended = OSAllocatedUnfairLock(initialState: [pid_t: Int]())
+
+    // Returns the pid to pass to resume(_:), or nil when nothing was changed.
+    static func suspend(for element: AXUIElement) -> pid_t? {
+        var found: pid_t = 0
+        guard AXUIElementGetPid(element, &found) == .success else { return nil }
+        let pid = found
+        if suspended.withLock({ state in
+            guard let count = state[pid] else { return false }
+            state[pid] = count + 1
+            return true
+        }) {
+            return pid
+        }
+        let app = AXWindow.application(pid)
+        guard (AXWindow.attribute(app, attribute as String) as Bool?) == true else { return nil }
+        let first = suspended.withLock { state in
+            defer { state[pid, default: 0] += 1 }
+            return state[pid] == nil
+        }
+        if first {
+            AXUIElementSetAttributeValue(app, attribute, kCFBooleanFalse)
+        }
+        return pid
+    }
+
+    static func resume(_ pid: pid_t?) {
+        guard let pid else { return }
+        let last = suspended.withLock { state in
+            guard let count = state[pid] else { return false }
+            state[pid] = count > 1 ? count - 1 : nil
+            return count == 1
+        }
+        if last {
+            AXUIElementSetAttributeValue(AXWindow.application(pid), attribute, kCFBooleanTrue)
+        }
+    }
+
+    static func withSuspended(for element: AXUIElement, _ body: () -> Void) {
+        let pid = suspend(for: element)
+        body()
+        resume(pid)
+    }
+}
+
 enum AXWindow {
     static let readTimeout: Float = 0.3
 
@@ -119,9 +169,11 @@ enum AXWindow {
     }
 
     static func setFrame(_ frame: CGRect, of element: AXUIElement) {
-        setSize(frame.size, of: element)
-        setPosition(frame.origin, of: element)
-        setSize(frame.size, of: element)
+        EnhancedUI.withSuspended(for: element) {
+            setSize(frame.size, of: element)
+            setPosition(frame.origin, of: element)
+            setSize(frame.size, of: element)
+        }
     }
 
     static func setPosition(_ position: CGPoint, of element: AXUIElement) {
