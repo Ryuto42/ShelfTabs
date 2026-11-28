@@ -57,6 +57,8 @@ enum NativeTabs {
         guard let item = menuItem(.tabBar, pid: pid) else { return false }
         let title: String = AXWindow.attribute(item, kAXTitleAttribute) ?? ""
         if hideTabBarTitles.contains(title) { return true }
+        // The item toggles, so pressing it under a title we cannot read could hide a bar that is already shown.
+        guard showTabBarTitles.contains(title) else { return false }
         return AXUIElementPerformAction(item, kAXPressAction as CFString) == .success
     }
 
@@ -79,6 +81,14 @@ enum NativeTabs {
                   let menu = (AXWindow.attribute(barItem, kAXChildrenAttribute) as [AXUIElement]?)?.first else { continue }
             let items: [AXUIElement] = AXWindow.attribute(menu, kAXChildrenAttribute) ?? []
             if let item = items.first(where: { matches($0, kind) }) { return item }
+        }
+        // Menus in other languages: look the item up by its identifier in every menu.
+        for barItem in barItems {
+            guard let menu = (AXWindow.attribute(barItem, kAXChildrenAttribute) as [AXUIElement]?)?.first else { continue }
+            let items: [AXUIElement] = AXWindow.attribute(menu, kAXChildrenAttribute) ?? []
+            if let item = items.first(where: { (AXWindow.attribute($0, kAXIdentifierAttribute) as String?).map(kind.identifiers.contains) ?? false }) {
+                return item
+            }
         }
         return nil
     }

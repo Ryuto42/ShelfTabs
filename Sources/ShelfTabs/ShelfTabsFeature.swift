@@ -94,6 +94,11 @@ public final class ShelfTabsFeature: NSObject, NSWindowDelegate {
         controller.snappedWindowIDs()
     }
 
+    // True while the window is minimized only to keep it out of a native tab merge.
+    public func isMinimizedForMerge(_ windowID: CGWindowID) -> Bool {
+        controller.nativeMergeMinimized.contains(windowID)
+    }
+
     public var openDockSettings: (() -> Void)? {
         get { SettingsHost.openDockSettings }
         set { SettingsHost.openDockSettings = newValue }

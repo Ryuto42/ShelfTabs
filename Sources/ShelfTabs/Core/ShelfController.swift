@@ -63,6 +63,8 @@ final class ShelfController: NSObject {
     var sessionInactive = false
 
     var nativeMergeMinimized: Set<CGWindowID> = []
+    var nativeMergeElements: [CGWindowID: AXUIElement] = [:]
+    var nativeMergeFinished: [pid_t: ContinuousClock.Instant] = [:]
     var pendingNativeWindows: [pid_t: [AXUIElement]] = [:]
     var pendingNativeWork: [pid_t: DispatchWorkItem] = [:]
     var nativeMergeTails: [pid_t: (token: Int, task: Task<Void, Never>)] = [:]
@@ -130,6 +132,9 @@ final class ShelfController: NSObject {
         pendingNativeWork.values.forEach { $0.cancel() }
         pendingNativeWork.removeAll()
         pendingNativeWindows.removeAll()
+        nativeMergeTails.values.forEach { $0.task.cancel() }
+        nativeMergeTails.removeAll()
+        restoreMergeMinimized()
         topHoldWork?.cancel()
         topHoldWork = nil
         dragSource = nil
@@ -401,8 +406,9 @@ final class ShelfController: NSObject {
             }
         case .focused:
             refreshNativeTabs(windowID)
-            if windowID != shelf.activeWindowID, Date() > ignoreFocusUntil,
-               let pid = tracker.pid(of: windowID), AXWindow.focusedWindowID(pid: pid) == windowID {
+            // A native merge un-minimizes the windows it set aside, which focuses them; that is not the user picking a tab.
+            if windowID != shelf.activeWindowID, Date() > ignoreFocusUntil, !nativeMergeMinimized.contains(windowID),
+               let pid = tracker.pid(of: windowID), nativeMergeTails[pid] == nil, AXWindow.focusedWindowID(pid: pid) == windowID {
                 switchTo(windowID)
             } else {
                 raiseBars()

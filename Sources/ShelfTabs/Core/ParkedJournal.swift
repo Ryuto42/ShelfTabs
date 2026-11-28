@@ -1,3 +1,4 @@
+import os
 import AppKit
 
 // Records windows ShelfTabs has moved out of sight so they can be brought back after a crash.
@@ -72,7 +73,8 @@ final class ParkedJournal {
             }
         } catch {
             written = nil
-            NSLog("ShelfTabs: failed to write parked journal: \(error.localizedDescription)")
+            Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.ryuto.shelftabs", category: "ParkedJournal")
+                .error("failed to write: \(error.localizedDescription, privacy: .public)")
         }
     }
 }

@@ -1,4 +1,7 @@
 import AppKit
+import os
+
+private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.ryuto.shelftabs", category: "NativeTabs")
 
 struct ShelfEdit {
     var change: ShelfChange
@@ -143,7 +146,9 @@ extension ShelfController {
         let task = Task { @MainActor [weak self] in
             await previous?.value
             await job()
-            guard let self, self.nativeMergeTails[pid]?.token == token else { return }
+            guard let self else { return }
+            self.nativeMergeFinished[pid] = .now
+            guard self.nativeMergeTails[pid]?.token == token else { return }
             self.nativeMergeTails.removeValue(forKey: pid)
         }
         nativeMergeTails[pid] = (token, task)
@@ -157,19 +162,35 @@ extension ShelfController {
         keeping: Set<CGWindowID>,
         then: @MainActor (Bool) async -> Void = { _ in }
     ) async {
-        let others = AXWindow.windows(pid: pid).compactMap { element -> (CGWindowID, AXUIElement)? in
-            guard let id = AXWindow.id(of: element), !keeping.contains(id),
-                  AXWindow.isStandard(element), !AXWindow.isMinimized(element) else { return nil }
-            return (id, element)
+        let others = windowsToSetAside(pid: pid, keeping: keeping)
+        // Finder on macOS 27 merges minimized windows too, so they cannot be kept out; leave the merge to the caller's fallback.
+        if !others.isEmpty, !Self.minimizingExcludesFromMerge(pid: pid) {
+            logger.notice("merge skipped pid=\(pid): \(others.count) other windows would be merged too")
+            await then(false)
+            return
         }
-        nativeMergeMinimized.formUnion(others.map(\.0))
-        for (_, element) in others {
+        for (id, element) in others {
+            nativeMergeMinimized.insert(id)
+            nativeMergeElements[id] = element
             AXWindow.setMinimized(true, of: element)
         }
+        // Until the minimize animation ends the window still counts as open, and "Merge All Windows" would take it too.
+        let excludedIDs = Set(others.map(\.0))
+        for _ in 0..<30 {
+            let visible = Set(WindowList.copy(onScreenOnly: true).map(\.id))
+            if excludedIDs.isDisjoint(with: visible), others.allSatisfy({ AXWindow.isMinimized($0.1) }) { break }
+            await Self.pause(0.05)
+        }
+        guard !Task.isCancelled else { return restoreMergeMinimized(excludedIDs) }
         AXWindow.focus(host, pid: pid)
         await Self.pause(0.12)
 
-        let merged = NativeTabs.mergeAllWindows(pid: pid)
+        // Pressing a disabled menu item still reports success, and the item stays disabled until the app is frontmost.
+        for _ in 0..<10 where !NativeTabs.canMergeAll(pid: pid) {
+            await Self.pause(0.05)
+        }
+        let merged = !Task.isCancelled && NativeTabs.canMergeAll(pid: pid) && NativeTabs.mergeAllWindows(pid: pid)
+        logger.notice("merge pid=\(pid) kept=\(keeping.count) excluded=\(others.count) merged=\(merged)")
         if merged {
             await Self.pause(0.35)
         }
@@ -185,7 +206,41 @@ extension ShelfController {
             raiseBars()
         }
         await Self.pause(until: restored + .milliseconds(600))
-        nativeMergeMinimized.subtract(others.map(\.0))
+        nativeMergeMinimized.subtract(excludedIDs)
+        excludedIDs.forEach { nativeMergeElements.removeValue(forKey: $0) }
+    }
+
+    // Windows of the app that "Merge All Windows" would take besides the ones to keep.
+    func windowsToSetAside(pid: pid_t, keeping: Set<CGWindowID>) -> [(CGWindowID, AXUIElement)] {
+        let windows = AXWindow.windows(pid: pid)
+        // On macOS 27 a Finder window can appear twice in AX (content and frame) with one shared frame and title.
+        // The twin of a kept window is the kept window itself.
+        let kept = windows.compactMap { element -> (frame: CGRect, title: String)? in
+            guard let id = AXWindow.id(of: element), keeping.contains(id),
+                  let frame = AXWindow.frame(of: element) else { return nil }
+            return (frame, AXWindow.title(of: element))
+        }
+        return windows.compactMap { element -> (CGWindowID, AXUIElement)? in
+            guard let id = AXWindow.id(of: element), !keeping.contains(id),
+                  AXWindow.isStandard(element), !AXWindow.isMinimized(element) else { return nil }
+            let frame = AXWindow.frame(of: element)
+            let title = AXWindow.title(of: element)
+            if let frame, kept.contains(where: { Self.approximatelyEqual($0.frame, frame) && $0.title == title }) { return nil }
+            return (id, element)
+        }
+    }
+
+    // Preview leaves minimized windows out of "Merge All Windows"; Finder on macOS 27 merges them as well.
+    static func minimizingExcludesFromMerge(pid: pid_t) -> Bool {
+        NSRunningApplication(processIdentifier: pid)?.bundleIdentifier != "com.apple.finder"
+    }
+
+    // Brings back windows minimized only to keep them out of a merge (a cancelled merge, or stopping mid-merge).
+    func restoreMergeMinimized(_ ids: Set<CGWindowID>? = nil) {
+        for id in ids ?? Set(nativeMergeElements.keys) {
+            if let element = nativeMergeElements.removeValue(forKey: id) { AXWindow.setMinimized(false, of: element) }
+            nativeMergeMinimized.remove(id)
+        }
     }
 
     private static func pause(_ seconds: Double) async {
@@ -198,6 +253,9 @@ extension ShelfController {
 
     // Several documents opened at once arrive as a burst; merge them together once it settles.
     func queueNativeWindow(_ element: AXUIElement, pid: pid_t) {
+        // A merge recreates windows; treating those as newly opened would start another merge, and so on forever.
+        if nativeMergeTails[pid] != nil { return }
+        if let finished = nativeMergeFinished[pid], finished.duration(to: .now) < .seconds(1) { return }
         pendingNativeWindows[pid, default: []].append(element)
         pendingNativeWork[pid]?.cancel()
         let work = DispatchWorkItem { [weak self] in
@@ -214,18 +272,27 @@ extension ShelfController {
 
     @MainActor
     private func mergeNewNativeWindows(_ elements: [AXUIElement], pid: pid_t) async {
-        let created = elements.compactMap { element -> (CGWindowID, AXUIElement)? in
+        let candidates = elements.compactMap { element -> (CGWindowID, AXUIElement)? in
             guard let id = AXWindow.id(of: element), store.shelf(containing: id) == nil,
                   AXWindow.isStandard(element), AXWindow.hasZoomButton(element),
-                  !AXWindow.isMinimized(element) else { return nil }
+                  !AXWindow.isMinimized(element),
+                  // Selecting a tab also reports its window as created; it is not a new window to merge.
+                  (AXWindow.tabButtons(of: element)?.count ?? 0) < 2 else { return nil }
             return (id, element)
         }
+        guard let last = candidates.last else { return }
+
+        // Merging moves a window onto the host's display, which looks like it vanished from the one it opened on.
+        let display = AXWindow.frame(of: last.1).flatMap { Geometry.screen(containingAX: $0) }
+        func onDisplay(_ frame: CGRect?) -> Bool {
+            frame.flatMap { Geometry.screen(containingAX: $0) } == display
+        }
+        let created = candidates.filter { onDisplay(AXWindow.frame(of: $0.1)) }
         let createdIDs = Set(created.map(\.0))
-        guard let last = created.last else { return }
 
         let existing = WindowList.copy(onScreenOnly: true).first { info in
             info.pid == pid && !createdIDs.contains(info.id) && WindowList.isCandidate(info)
-                && members[info.id]?.hidden != true
+                && members[info.id]?.hidden != true && onDisplay(info.bounds)
         }
         let host: (CGWindowID, AXUIElement)
         if let existing, let element = AXWindow.element(pid: pid, id: existing.id),
@@ -271,6 +338,8 @@ extension ShelfController {
         let nativeMembers = shelf.windowIDs.filter { tracker.pid(of: $0) == pid }
         guard nativeMembers.count > 1 else { return }
 
+        // Merging would also take this app's windows outside the shelf when they cannot be set aside; keep the shelf's own tabs then.
+        if !Self.minimizingExcludesFromMerge(pid: pid), !windowsToSetAside(pid: pid, keeping: Set(nativeMembers)).isEmpty { return }
         let host = nativeMembers.contains(shelf.activeWindowID) ? shelf.activeWindowID : nativeMembers[0]
         if host != shelf.activeWindowID {
             switchTo(host)
