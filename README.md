@@ -1,13 +1,33 @@
 # ShelfTabs
 
-[日本語](README.ja.md)
+> [日本語](README.ja.md)
+
+![Merging two windows into tabs](docs/images/tabs.gif)
 
 > [!TIP]
 > **Want the all-in-one app?** [Shoji](https://github.com/Ryuto42/Shoji) runs ShelfTabs together with [GlassDock](https://github.com/Ryuto42/GlassDock) and [MissionView](https://github.com/Ryuto42/MissionView) in one menu-bar app, and adds what needs them together: after a half snap, pick the window for the other half (like Windows Snap Assist); split pairs that stay together in the window overview and the Dock; and holding a window at the top edge to carry it to another desktop. If you are new, start with Shoji.
 
-A menu-bar app for macOS 26 and later that groups the windows of any app into a "shelf" and switches between them with tabs.
+ShelfTabs is a menu-bar app for macOS 26 and later that groups the windows of any app into a "shelf" and switches between them with tabs.
+
+Drag one window onto the top-left corner of another and they merge: a small glass button above the traffic lights lists the tabs, and resting the pointer on a row switches to it. It also tiles windows by dragging them to screen edges and corners, and resizes two snapped windows together.
+
+| Tab list | Resize together |
+|:---:|:---:|
+| <img src="docs/images/tabs-list.jpg" alt="The tab list of a shelf" width="420"> | <img src="docs/images/divider.gif" alt="Dragging the divider between two snapped windows" width="420"> |
 
 ## Features
+
+- Merge the windows of any app into tabs by dragging one onto the top-left corner of another
+- Hover the button above the traffic lights to see the tab list, and rest the pointer on a row to switch
+- Drag a row out to split it, drop it on another shelf to move it, or minimize one window to minimize the whole shelf
+- Snap windows to screen edges and corners, and drag the divider between two snapped windows to resize both
+- Liquid Glass or a solid color, following "Reduce transparency", "Increase contrast", and light/dark mode
+
+Windows hidden behind tabs are moved off screen rather than closed, and each one is recorded in a journal. If ShelfTabs quits unexpectedly, they are put back the next time it launches, or any time from "Restore All Windows" in the menu.
+
+Finder and Preview windows are combined into their native tabs instead, and new windows can open as tabs of an existing window.
+
+## Details
 
 - **Tabs for any app**: drag a window onto the top-left corner of another window (a blue outline appears) to merge them. Holding the modifier key (Shift by default) lets you drop anywhere on the window.
 - **Tab switching**: a small glass button appears above the traffic lights of a merged window. Hover over it to show the tab list, then rest the pointer on a row to switch to it.
@@ -19,20 +39,6 @@ A menu-bar app for macOS 26 and later that groups the windows of any app into a 
 - **External dock support**: reserves screen space for a third-party Dock app.
 - **Adaptive appearance**: Liquid Glass or a solid color, following "Reduce transparency", "Increase contrast", and light/dark mode.
 - **Automatic updates** with [Sparkle](https://sparkle-project.org). Updates are verified with an EdDSA signature before they are applied.
-
-## Screenshots
-
-Merge two windows into tabs by dragging one onto the top-left corner of the other:
-
-![Merging two windows into tabs](docs/images/tabs.gif)
-
-Hover the button above the traffic lights to see and switch tabs:
-
-<img src="docs/images/tabs-list.jpg" width="620" alt="The tab list of a shelf">
-
-Drag the divider between two snapped windows to resize both:
-
-![Dragging the divider between two snapped windows](docs/images/divider.gif)
 
 ## Install
 
