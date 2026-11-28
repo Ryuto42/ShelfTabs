@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.1
+
+- Fix "Merge All Windows" in Finder and Preview pulling in windows that should stay separate, and stop it from merging in a loop
+- Skip native tab merging in Finder on macOS 27
+- Fewer false detections caused by windows on other displays and by selecting a tab
+- Find the "Merge All Windows" menu item by its identifier as well as its title
+- Logs now go to the system log
+
 ## 0.2.0
 
 - Fix windows of Chromium and Electron apps (Chrome, VS Code, Slack, etc.) not moving or resizing correctly when snapped or switched while an assistive app is running
