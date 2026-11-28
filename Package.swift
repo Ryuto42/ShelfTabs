@@ -30,7 +30,8 @@ let package = Package(
             linkerSettings: [
                 .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])
             ]
-        )
+        ),
+        .testTarget(name: "ShelfTabsTests", dependencies: ["ShelfTabsKit"])
     ],
     swiftLanguageModes: [.v5]
 )
